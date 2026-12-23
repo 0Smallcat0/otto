@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from datetime import UTC, datetime
@@ -1031,6 +1032,8 @@ def _fx_cache_path(pair: str) -> str:
 
 
 def _safe_message(raw: str) -> str:
+    # The provider quotes the caller's own key back in its rate-limit message.
+    raw = re.sub(r"(?i)(api\s?key(?:\s+(?:as|is))?[\s:=]+)[A-Z0-9]{8,}", r"\1[redacted]", raw)
     return raw.replace("\n", " ").replace("\r", " ")[:240]
 
 

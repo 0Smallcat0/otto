@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Fourteen defects an outside reviewer reported (2026-12-23). The ones in the
+  Python code are pinned in `tests/test_outside_review_2026_12_23.py`.
+  - Another web page could change the books, and with DNS rebinding read them.
+    Requests with a foreign `Host` or `Origin` now get 403. A computer name you
+    use on your own network goes into `LOCAL_TERMINAL_ALLOWED_HOSTS`.
+  - Parallel writes were lost while answering 200. Writes now take turns; a slow
+    market refresh holds up neither an order nor a read.
+  - A LIMIT order could fill outside its limit: crypto across the spread, odd
+    lots at the odd-lot price. A candle that opened before the order no longer
+    fills it.
+  - Sharpe was computed from returns rounded to 0.01%; it now reads the equity.
+  - A caller could name the price its own call is graded from. The terminal's
+    quote is now the only one.
+  - The clean-room test scanned a folder that no longer exists.
+  - Also: sub-cent shares keep their cost, impossible quantities and prices are
+    refused, a provider's message no longer repeats your API key, orders state
+    the date of the quote they filled on, and the dashboard opens in the
+    browser's language.
+  - Five README sentences that were not true were corrected.
+
 - Four refusals described a field instead of naming it (2026-08-06). The
   previous round fixed the contract that taught the wrong parameter names;
   this is the other half — a caller who gets a name wrong anyway has only the

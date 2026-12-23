@@ -30,6 +30,17 @@ LOTTERY = {
 }
 
 
+def _quote(monkeypatch, price: str) -> None:
+    """A call is struck at the terminal's own quote, so tests set that quote."""
+    monkeypatch.setattr(
+        server,
+        "_yahoo_quote_snapshot_payload_from_store",
+        lambda *, refresh=False, symbols=None: {
+            "quotes": [{"symbol": symbol, "price": price} for symbol in symbols or []]
+        },
+    )
+
+
 def test_a_taiwan_holding_gets_its_own_filings_not_a_lottery_draw() -> None:
     """The pain point this packet existed to serve and did not.
 
@@ -222,6 +233,7 @@ def test_a_scoring_run_that_settled_nothing_says_so(tmp_path, monkeypatch) -> No
         }
     )
     monkeypatch.setattr(server, "STORE", store)
+    _quote(monkeypatch, "340.0")
     client = TestClient(server.create_app())
     assert client.post(
         "/api/research/call",
@@ -229,7 +241,6 @@ def test_a_scoring_run_that_settled_nothing_says_so(tmp_path, monkeypatch) -> No
             "symbol": "AAPL",
             "stance": "hold",
             "thesis": "相對強勢仍成立,離失效價還很遠。",
-            "ref_price": "340.0",
             "invalidation": "200",
             "horizon_days": 90,
         },
@@ -254,6 +265,7 @@ def test_recording_a_judgment_writes_itself_onto_the_activity_feed(tmp_path, mon
     from otto.local_terminal.storage import LocalStateStore
 
     monkeypatch.setattr(server, "STORE", LocalStateStore(root=tmp_path))
+    _quote(monkeypatch, "2355.0")
     client = TestClient(server.create_app())
 
     response = client.post(
@@ -262,7 +274,6 @@ def test_recording_a_judgment_writes_itself_onto_the_activity_feed(tmp_path, mon
             "symbol": "2330.TW",
             "stance": "hold",
             "thesis": "先進製程訂單能見度到年底，估值未過熱，維持觀望不加碼。",
-            "ref_price": "2355.0",
             "invalidation": "2200",
             "conviction": "medium",
             "horizon_days": 30,
@@ -315,6 +326,7 @@ def test_a_recorded_call_is_named_by_the_reference_cache(tmp_path, monkeypatch) 
         }
     )
     monkeypatch.setattr(server, "STORE", store)
+    _quote(monkeypatch, "18.87")
     client = TestClient(server.create_app())
 
     def record(**overrides):
@@ -323,7 +335,6 @@ def test_a_recorded_call_is_named_by_the_reference_cache(tmp_path, monkeypatch) 
             "market": "tw_equity",
             "stance": "hold",
             "thesis": "改判：這不是全面 risk-off，是半導體單一產業重新定價。",
-            "ref_price": "18.87",
             "conviction": "low",
             "horizon_days": 31,
         }
@@ -337,6 +348,6 @@ def test_a_recorded_call_is_named_by_the_reference_cache(tmp_path, monkeypatch) 
     # an explicit name always wins — the cache fills blanks, it does not relabel
     assert record(name="我自己取的")["name"] == "我自己取的"
     # curated labels are not quietly rewritten into the exchange's Chinese name
-    assert record(symbol="2330.TW", ref_price="2200")["name"] == "TSMC"
+    assert record(symbol="2330.TW")["name"] == "TSMC"
     # nothing anywhere still records the call; it just stays unnamed
-    assert record(symbol="9999.TW", ref_price="10")["name"] is None
+    assert record(symbol="9999.TW")["name"] is None

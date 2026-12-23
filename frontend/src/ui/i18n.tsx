@@ -529,7 +529,8 @@ const LangContext = createContext<LangState>({
 export function LangProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
     try {
-      return window.localStorage.getItem("ft-lang") === "en" ? "en" : "zh";
+      const lang = window.localStorage.getItem("ft-lang") ?? window.navigator.language;
+      return lang.toLowerCase().startsWith("zh") ? "zh" : "en";
     } catch {
       return "zh";
     }

@@ -17,7 +17,8 @@ The MCP server is stdlib-only and speaks stdio JSON-RPC. It **starts the backend
 is not already running (disable with `LOCAL_TERMINAL_MCP_AUTOSTART=0`), and
 `http://127.0.0.1:8765/` is the dashboard where you watch what the AI does. To use
 another port, set both `LOCAL_TERMINAL_PORT` (the backend) and `LOCAL_TERMINAL_URL`
-(the MCP server). State lives in `~/.otto` unless `LOCAL_TERMINAL_STATE_ROOT` says
+(the MCP server). The backend answers only to this computer's own addresses; to open the
+dashboard under a computer name, put that name in `LOCAL_TERMINAL_ALLOWED_HOSTS`. State lives in `~/.otto` unless `LOCAL_TERMINAL_STATE_ROOT` says
 otherwise.
 
 ### Codex

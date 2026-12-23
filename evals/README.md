@@ -47,10 +47,10 @@ There is **no LLM judge** — every verdict is a substring, file, or diff check.
 
 ```bash
 # validate the suite without spending tokens
-python evals/run_eval.py --smoke
+uv run python evals/run_eval.py --smoke
 
 # run the full suite against one or more models
-python evals/run_eval.py --model claude-haiku-4-5-20251001 --model claude-sonnet-5 --report
+uv run python evals/run_eval.py --model claude-haiku-4-5-20251001 --model claude-sonnet-5 --report
 ```
 
 Results land in `evals/results/<timestamp>/` (JSONL + summary); `--report`

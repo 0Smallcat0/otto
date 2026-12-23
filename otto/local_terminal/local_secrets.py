@@ -290,7 +290,7 @@ def _write_store(path: Path, payload: dict[str, Any], root: Path) -> None:
         raise LocalSecretError("Refusing to write local secret store outside the workspace")
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    tmp_path = path.with_name(f"{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
     with tmp_path.open("w", encoding="utf-8", newline="\n") as handle:
         json.dump(payload, handle, indent=2, sort_keys=True)
         handle.write("\n")

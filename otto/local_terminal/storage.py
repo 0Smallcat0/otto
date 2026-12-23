@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from otto.local_terminal.algo import (
     default_algo_state,
@@ -1817,7 +1818,7 @@ def _algo_scan_artifact_health_from_scan(root: Path, scan: dict[str, Any]) -> di
 
 
 def _temporary_write_path(path: Path) -> Path:
-    return path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    return path.with_name(f"{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
 
 
 def _replace_with_retry(tmp_path: Path, path: Path) -> None:

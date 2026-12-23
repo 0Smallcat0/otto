@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 EXECUTABLE_SURFACES = (
-    ROOT / "src",
+    ROOT / "otto",
     ROOT / "frontend",
     ROOT / "configs",
     ROOT / "settings",
@@ -21,7 +21,7 @@ TEXT_SURFACES = (
     ROOT / "configs",
     ROOT / "frontend",
     ROOT / "settings",
-    ROOT / "src",
+    ROOT / "otto",
     ROOT / "tests",
     ROOT / "docs" / "planning",
 )
@@ -120,7 +120,7 @@ def test_executable_surfaces_do_not_reference_installed_source() -> None:
 
 def test_product_runtime_surfaces_do_not_expose_fincept_branding() -> None:
     failures: list[str] = []
-    for root in (ROOT / "src", ROOT / "frontend" / "src"):
+    for root in (ROOT / "otto", ROOT / "frontend" / "src"):
         for path in _iter_text_files(root):
             text = _read(path)
             if "Fincept" in text or "FINCEPT" in text or "fincept" in text:

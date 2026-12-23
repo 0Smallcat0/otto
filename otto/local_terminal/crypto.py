@@ -434,6 +434,18 @@ def _path_trigger(
             closed_at = closed_at.replace(tzinfo=UTC)
         if closed_at <= created:
             continue
+        # A bar already trading when the order was placed holds prices from before
+        # it existed: only a bar that opened after it can fill it.
+        opened_raw = str(candle.get("opened_at") or "")
+        try:
+            opened_at = datetime.fromisoformat(opened_raw.replace("Z", "+00:00"))
+        except ValueError:
+            opened_at = None
+        if opened_at is not None:
+            if opened_at.tzinfo is None:
+                opened_at = opened_at.replace(tzinfo=UTC)
+            if opened_at < created:
+                continue
         try:
             low = Decimal(str(candle.get("low")))
             high = Decimal(str(candle.get("high")))
@@ -592,6 +604,22 @@ def process_paper_orders(
             fill_price, fill_basis = _fill_price_for_side(
                 str(order["side"]), price, side_books.get(symbol)
             )
+            # The trigger tested the last price; this is the price the book pays.
+            limit_raw = order.get("limit_price")
+            if limit_raw is not None:
+                limit = Decimal(str(limit_raw))
+                if fill_price > limit if order["side"] == "BUY" else fill_price < limit:
+                    skipped.append(
+                        {
+                            "order_id": order["order_id"],
+                            "reason": (
+                                f"last price {_money(price)} satisfies limit {_money(limit)}, "
+                                f"but the {fill_basis} is {_money(fill_price)}; order stays "
+                                "WORKING rather than filling outside its limit"
+                            ),
+                        }
+                    )
+                    continue
         notional = quantity * fill_price
         fee = (notional * FEE_RATE).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if order["side"] == "BUY" and notional + fee > Decimal(paper_state["account"]["cash"]):

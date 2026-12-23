@@ -2242,7 +2242,7 @@ ACTION_CONTRACTS: tuple[AgentActionContract, ...] = (
             '"low|medium|high","horizon_days":30,"entry_low":..,"entry_high":..,'
             '"invalidation":..,"weight_pct":..,"cap_pct":..,"evidence":{..},'
             '"refresh":true}; ref_price is fetched live at record time (Yahoo path, '
-            "crypto as -USD) unless supplied explicitly; market is inferred for "
+            "crypto as -USD); one you send is ignored; market is inferred for "
             "universe symbols. Write the thesis in the operator's language "
             "— the ledger exists to be read, "
             'and a judgment that needs translating does not land. stance "size_down" '

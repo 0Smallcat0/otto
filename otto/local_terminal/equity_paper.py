@@ -268,6 +268,8 @@ def place_equity_paper_order(
     # cash is NOT reserved while resting — processing re-checks it.
     exposure_price = limit_price if (order_type == "LIMIT" and side == "BUY") else price
     notional = (quantity * exposure_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if notional <= 0:
+        raise EquityOrderError("The order is worth less than one cent")
     fee = _trade_fee(notional, side, config)
     if side == "BUY" and notional + fee > cash:
         raise EquityOrderError("Insufficient paper cash")
@@ -275,6 +277,7 @@ def place_equity_paper_order(
     now = datetime.now(tz=UTC).isoformat(timespec="seconds")
     quote_fields = {
         "quote_price": str(quote_row.get("price", "")),
+        "quote_date": str(quote_row.get("date", "")),
         "quote_currency": currency,
         "quote_source": str(quote_row.get("source", "")),
         "quote_provider_id": str(quote_row.get("provider_id", "")),
@@ -286,13 +289,22 @@ def place_equity_paper_order(
         lot_fields["lot_type"] = lot_type
         if lot_type == "odd_lot":
             lot_fields["odd_lot_note"] = ODD_LOT_NOTE
-    crossed = order_type == "MARKET" or _limit_satisfied(side, price, limit_price)
+    # An odd lot trades at the odd-lot session's price, so that is the price its
+    # limit has to hold against, not the regular quote.
+    odd_price, odd_basis = (
+        _odd_lot_fill_price(side, price, odd_lot_row) if lot_type == "odd_lot" else (None, None)
+    )
+    fill_price = odd_price if odd_price is not None else price
+    crossed = order_type == "MARKET" or (
+        _limit_satisfied(side, price, limit_price)
+        and _limit_satisfied(side, fill_price, limit_price)
+    )
     if crossed:
         reason = (
             f"Equity paper market fill ({config.fee_note})"
             if order_type == "MARKET"
             else (
-                f"LIMIT satisfied at submit: market {_money(price)} at or better "
+                f"LIMIT satisfied at submit: market {_money(fill_price)} at or better "
                 f"than limit {_money(limit_price)} ({config.fee_note})"
             )
         )
@@ -315,15 +327,11 @@ def place_equity_paper_order(
         **lot_fields,
         **quote_fields,
     }
-    fill_price = price
-    if crossed and lot_type == "odd_lot":
-        odd_price, odd_basis = _odd_lot_fill_price(side, price, odd_lot_row)
-        if odd_price is not None:
-            fill_price = odd_price
-            lot_fields["odd_lot_note"] = ODD_LOT_SESSION_NOTE
-            lot_fields["odd_lot_fill_basis"] = odd_basis
-            order["odd_lot_note"] = ODD_LOT_SESSION_NOTE
-            order["odd_lot_fill_basis"] = odd_basis
+    if crossed and odd_price is not None:
+        lot_fields["odd_lot_note"] = ODD_LOT_SESSION_NOTE
+        lot_fields["odd_lot_fill_basis"] = odd_basis
+        order["odd_lot_note"] = ODD_LOT_SESSION_NOTE
+        order["odd_lot_fill_basis"] = odd_basis
     if crossed and side == "BUY" and fill_price != price:
         # the odd-lot session ask can sit above the regular quote the cash
         # check ran against; money code re-checks at the actual fill price
@@ -385,7 +393,7 @@ def _apply_equity_fill(
         "symbol": symbol,
         "side": side,
         "quantity": _amount(quantity),
-        "price": _money(price),
+        "price": _unit_price(price),
         "fee": _money(fee),
         "tax": _money(tax),
         "fee_note": config.fee_note,
@@ -406,7 +414,7 @@ def _apply_equity_fill(
         paper_state["positions"][symbol] = {
             "symbol": symbol,
             "quantity": _amount(new_quantity),
-            "avg_price": _money(avg_price),
+            "avg_price": _unit_price(avg_price),
             "realized_pnl": realized,
         }
         paper_state["account"]["cash"] = _money(cash - notional - fee)
@@ -483,6 +491,7 @@ def _quote_guard_reason(
                 )
     quote_fields = {
         "quote_price": str(quote_row.get("price", "")),
+        "quote_date": str(quote_row.get("date", "")),
         "quote_currency": currency,
         "quote_source": str(quote_row.get("source", "")),
         "quote_provider_id": str(quote_row.get("provider_id", "")),
@@ -542,6 +551,19 @@ def process_equity_paper_orders(
                 side, price, (odd_lot_rows or {}).get(symbol.split(".")[0])
             )
             if odd_price is not None:
+                if not _limit_satisfied(side, odd_price, limit):
+                    skipped.append(
+                        {
+                            "order_id": order["order_id"],
+                            "reason": (
+                                f"regular quote {_money(price)} satisfies limit "
+                                f"{_money(limit)}, but the odd-lot price "
+                                f"{_money(odd_price)} does not; order stays WORKING "
+                                "rather than filling outside its limit"
+                            ),
+                        }
+                    )
+                    continue
                 fill_price = odd_price
                 lot_fields["odd_lot_note"] = ODD_LOT_SESSION_NOTE
                 lot_fields["odd_lot_fill_basis"] = odd_basis
@@ -564,7 +586,7 @@ def process_equity_paper_orders(
             paper_state, order, quantity, fill_price, config, now, quote_fields, lot_fields
         )
         order["reason"] = (
-            f"Resting LIMIT filled: market {_money(price)} at or better than "
+            f"Resting LIMIT filled: market {_money(fill_price)} at or better than "
             f"limit {_money(limit)} ({config.fee_note})"
         )
         filled.append(
@@ -573,7 +595,7 @@ def process_equity_paper_orders(
                 "symbol": symbol,
                 "side": side,
                 "quantity": order["quantity"],
-                "fill_price": _money(price),
+                "fill_price": _unit_price(fill_price),
                 "limit_price": order.get("limit_price"),
             }
         )
@@ -758,7 +780,7 @@ def _positive_decimal(value: Any, label: str = "Quantity") -> Decimal:
         parsed = Decimal(str(value))
     except (InvalidOperation, TypeError):
         raise EquityOrderError(f"{label} must be a positive number") from None
-    if parsed <= 0:
+    if not parsed.is_finite() or not 0 < parsed <= Decimal("1e9"):
         raise EquityOrderError(f"{label} must be a positive number")
     return parsed
 
@@ -772,6 +794,18 @@ def _optional_decimal(value: Any) -> Decimal | None:
 
 def _money(value: Decimal) -> str:
     return str(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def _unit_price(value: Decimal) -> str:
+    """A price per share: cents when they are exact, else four decimals (eight under one).
+
+    Rounding a 0.0049 share to cents recorded its cost as 0.00 and booked the whole
+    sale as profit.
+    """
+    if value == value.quantize(Decimal("0.01")):
+        return _money(value)
+    step = Decimal("0.0001") if abs(value) >= 1 else Decimal("0.00000001")
+    return _amount(value.quantize(step, rounding=ROUND_HALF_UP))
 
 
 def _amount(value: Decimal) -> str:

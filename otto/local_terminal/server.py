@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import ipaddress
 import json
 import os
+import threading
 import urllib.error
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -12,10 +15,11 @@ from decimal import Decimal
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import BackgroundTasks, FastAPI
-from fastapi import HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi import HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
@@ -2351,11 +2355,10 @@ class ResearchCallUpdate(BaseModel):
     conviction: str = Field(default="medium", pattern="^(low|medium|high)$")
     market: str | None = Field(default=None)
     horizon_days: int = Field(default=30, ge=1, le=365)
-    # ref_price is normally fetched live at record time; accept an override so a
-    # call can be reconstructed in tests or from an explicit mark.
+    # Accepted for older callers and ignored: a call is struck at the terminal's own
+    # quote, because a caller who names the strike also names its own grade.
     ref_price: str | float | int | None = Field(default=None)
-    # The market's level at strike time, fetched live like ref_price; accept an
-    # override so a call can be reconstructed from an explicit index level.
+    # The market's level at strike time: the terminal's own quote, like ref_price.
     benchmark_price: str | float | int | None = Field(default=None)
     entry_low: str | float | int | None = Field(default=None)
     entry_high: str | float | int | None = Field(default=None)
@@ -2757,6 +2760,47 @@ def shell_contract_payload() -> dict[str, Any]:
     }
 
 
+# One writer at a time. State is whole JSON files that a handler reads, changes and
+# writes back, so two overlapping writes used to answer 200 twice and keep one. The
+# public-data refreshes write caches only and wait on slow providers, so they queue
+# behind each other and never hold up an order.
+_STATE_WRITE_LOCK = threading.Lock()
+_REFRESH_WRITE_LOCK = threading.Lock()
+
+
+def _host_is_local(host_header: str) -> bool:
+    """Whether a Host header names this terminal rather than a site rebound to it.
+
+    DNS rebinding needs a domain name, so an IP address is always fine; so are
+    localhost, the configured LOCAL_TERMINAL_HOST, and any machine name listed in
+    LOCAL_TERMINAL_ALLOWED_HOSTS (comma separated).
+    """
+    try:
+        host = urlsplit(f"//{host_header}").hostname or ""
+    except ValueError:
+        return False
+    if host in {"localhost", DEFAULT_HOST.lower()}:
+        return True
+    extra = os.environ.get("LOCAL_TERMINAL_ALLOWED_HOSTS", "").lower().split(",")
+    if host and host in {name.strip() for name in extra}:
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+def _origin_is_ours(origin: str | None, host_header: str) -> bool:
+    """A browser names the page that sent a request; only the terminal's own may."""
+    if origin is None:
+        return True
+    try:
+        return urlsplit(origin).netloc.lower() == host_header.lower()
+    except ValueError:
+        return False
+
+
 def create_app(frontend_dist: Path | None = None) -> FastAPI:
     app = FastAPI(
         title=f"{APP_NAME} API",
@@ -2765,6 +2809,25 @@ def create_app(frontend_dist: Path | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
+
+    @app.middleware("http")
+    async def _local_callers_one_writer(request: Request, call_next: Any) -> Any:
+        host = request.headers.get("host", "")
+        if not _host_is_local(host) or not _origin_is_ours(request.headers.get("origin"), host):
+            return JSONResponse(
+                {"detail": "This terminal answers its own pages and local programs only"},
+                status_code=403,
+            )
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return await call_next(request)
+        lock = _REFRESH_WRITE_LOCK if "/refresh" in request.url.path else _STATE_WRITE_LOCK
+        while not lock.acquire(blocking=False):
+            await asyncio.sleep(0.01)
+        try:
+            return await call_next(request)
+        finally:
+            lock.release()
+
     ui_dist = DEFAULT_FRONTEND_DIST if frontend_dist is None else Path(frontend_dist)
     serve_ui = (ui_dist / "index.html").is_file()
 
@@ -3914,9 +3977,8 @@ def create_app(frontend_dist: Path | None = None) -> FastAPI:
         symbol = update.symbol.strip().upper()
         payload = update.model_dump()
         payload["symbol"] = symbol
-        if payload.get("ref_price") is None:
-            mark = _research_marks([symbol], refresh=update.refresh).get(symbol)
-            payload["ref_price"] = str(mark) if mark is not None else None
+        mark = _research_marks([symbol], refresh=update.refresh).get(symbol)
+        payload["ref_price"] = str(mark) if mark is not None else None
         # record_call falls back to the curated DEFAULT_UNIVERSE label, which by
         # design carries liquid well-known names only — so the symbols that lose
         # their label are exactly the owner's own holdings. The reference caches
@@ -3934,7 +3996,7 @@ def create_app(frontend_dist: Path | None = None) -> FastAPI:
         # unmeasured against its benchmark — recorded as such, never guessed.
         market = payload.get("market") or DEFAULT_UNIVERSE.get(symbol, (None,))[0]
         benchmark = BENCHMARK_BY_MARKET.get(str(market or ""))
-        if benchmark and payload.get("benchmark_price") is None:
+        if benchmark:
             level = _research_marks([benchmark], refresh=update.refresh).get(benchmark)
             payload["benchmark_price"] = str(level) if level is not None else None
         try:

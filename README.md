@@ -29,7 +29,8 @@ Then ask for things:
 - *"Use my paper book to buy $5,000 of AAPL, say why in one line, then show me the book."*
 
 **The dashboard comes with it.** The MCP server starts the backend for you, and
-<http://127.0.0.1:8765/> is the screen: books, calls and every order the agent placed.
+<http://127.0.0.1:8765/> is the screen: books, calls and the latest orders (the last 30
+crypto orders, the last 3 of each stock book).
 
 ## Run a round every day
 
@@ -57,10 +58,11 @@ appends its duration, turns and cost to `~/.otto/artifacts/loop/runs.jsonl`.
 
 ## Why this one
 
-**It keeps score.** Every call the agent records — a stance, the reasoning, the price that
-would prove it wrong, a horizon — is graded later against the price the market actually
-printed and against its index (`0050.TW`, `SPY`, `BTC-USD`); a call without reasoning is
-refused. **"An AI can operate it" is measured:** a real headless agent runs plain-language
+**It keeps score.** Every call the agent records needs a stance and its reasoning, or it is
+refused. The terminal stamps it with its own quote, so the agent cannot pick its starting
+price; the price that would prove the call wrong is optional. A later scoring round grades
+it against the market price, and against its index (`0050.TW`, `SPY`, `BTC-USD`) when index
+prices were available. **"An AI can operate it" is measured:** a real headless agent runs plain-language
 tasks in hermetic sandboxes, graded on terminal state and artifacts, never by an LLM judge.
 
 <!-- otto:eval -->
@@ -76,9 +78,9 @@ unreachable through the surface the agent has.
 ## Under the hood
 
 <!-- otto:counts -->
-One typed contract (142 actions across 16 routes) is the single source of truth; the MCP
-tools, the UI capability catalog and the eval suite are all derived from it. 805 tests on
-Windows + Linux CI.
+One typed contract (142 actions across 16 routes) is the single source of truth: the MCP
+actions and the UI capability catalog come from it. The 21 eval tasks are written by hand.
+825 tests on Windows + Linux CI; 11 of them need Windows and are skipped on Linux.
 <!-- otto:counts -->
 
 - [Architecture](docs/architecture/ARCHITECTURE.md) · [ADRs](docs/architecture/)
@@ -95,7 +97,7 @@ clone. The built dashboard is committed, so `uv run otto` needs no frontend buil
 git clone https://github.com/0Smallcat0/otto && cd otto
 uv run otto
 uv run --extra dev python -m pytest -q
-python evals/run_eval.py --model claude-sonnet-5
+uv run python evals/run_eval.py --model claude-sonnet-5
 ```
 
 ## License

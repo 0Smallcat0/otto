@@ -1495,6 +1495,10 @@ def _run_long_flat_strategy(
 ) -> dict[str, Any]:
     if any(candle.get("closed") is not True for candle in candles):
         raise BacktestError("Backtest requires closed candles")
+    if not candles or any(
+        Decimal(candle[side]) <= 0 for candle in candles for side in ("open", "close")
+    ):
+        raise BacktestError("Backtest needs candles, each with a positive open and close")
     cash = Decimal(config["initial_cash"])
     fee_rate = Decimal(config["fee_rate"])
     slippage = Decimal(config["slippage_bps"]) / Decimal("10000")
@@ -2365,7 +2369,13 @@ def _risk_metrics(
     being presented as achievements.
     """
 
-    returns = [Decimal(row["period_return_pct"]) for row in returns_curve[1:]]
+    # From the equity itself: `period_return_pct` is text rounded to 0.01%, and a
+    # 15-minute bar often moves by a few thousandths of a percent.
+    equity = [Decimal(row["equity"]) for row in returns_curve]
+    returns = [
+        (now / before - 1) * 100 if before else Decimal("0")
+        for before, now in zip(equity, equity[1:])
+    ]
     period_count = len(returns)
     annualization = Decimal(_PERIODS_PER_YEAR.get(timeframe, 35040)).sqrt()
 

@@ -68,6 +68,6 @@ How reliably can an LLM agent operate Otto end-to-end through the MCP tool surfa
 ## Reproduce
 
 ```bash
-python evals/run_eval.py --smoke
-python evals/run_eval.py --model <model-id> --report
+uv run python evals/run_eval.py --smoke
+uv run python evals/run_eval.py --model <model-id> --report
 ```

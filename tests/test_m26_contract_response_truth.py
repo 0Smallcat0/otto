@@ -267,9 +267,15 @@ def test_every_response_contract_key_resolves(tmp_path, monkeypatch) -> None:
     # benchmark fetch — the row records its own mark staleness instead
     run("paper_snapshot_record", {"refresh": False, "note": "truth probe"})
 
-    # research ledger: record with an explicit ref_price (hermetic, no live
-    # fetch), then score with refresh=False (no matured calls yet → empty scored,
+    # research ledger: record at a stubbed mark (hermetic, no live fetch), then score with refresh=False (no matured calls yet → empty scored,
     # every contract key still present)
+    monkeypatch.setattr(
+        server,
+        "_yahoo_quote_snapshot_payload_from_store",
+        lambda *, refresh=False, symbols=None: {
+            "quotes": [{"symbol": symbol, "price": "100"} for symbol in symbols or []]
+        },
+    )
     run(
         "research_call_record",
         {
@@ -277,7 +283,6 @@ def test_every_response_contract_key_resolves(tmp_path, monkeypatch) -> None:
             "stance": "accumulate",
             "thesis": "truth probe: reasoning required for a call to be recorded",
             "conviction": "medium",
-            "ref_price": "100",
             "horizon_days": 30,
             "refresh": False,
         },
