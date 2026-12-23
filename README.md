@@ -80,7 +80,7 @@ unreachable through the surface the agent has.
 <!-- otto:counts -->
 One typed contract (142 actions across 16 routes) is the single source of truth: the MCP
 actions and the UI capability catalog come from it. The 21 eval tasks are written by hand.
-825 tests on Windows + Linux CI; 11 of them need Windows and are skipped on Linux.
+825 tests on Windows + Linux CI; 9 of them need Windows and are skipped on Linux.
 <!-- otto:counts -->
 
 - [Architecture](docs/architecture/ARCHITECTURE.md) · [ADRs](docs/architecture/)
